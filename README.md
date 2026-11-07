@@ -208,7 +208,3 @@ import type {
 | `npm test`       | Build, then run the tests (`node --test`) |
 | `npm run check`  | Type check, ESLint and Prettier           |
 | `npm run format` | Prettier and ESLint, writing the changes  |
-
-## License
-
-[BSD-3-Clause](LICENSE)
