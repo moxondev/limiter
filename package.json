@@ -1,5 +1,5 @@
 {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "name": "@moxon/limiter",
     "description": "A small rate limiter with a per-client sliding window and a global cap, driven by the caller's clock.",
     "main": "./dist/limiter.js",
