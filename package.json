@@ -9,11 +9,13 @@
         ".": {
             "types": "./dist/limiter.d.ts",
             "default": "./dist/limiter.js"
-        }
+        },
+        "./package.json": "./package.json"
     },
     "files": [
         "dist"
     ],
+    "sideEffects": false,
     "scripts": {
         "prepare": "tsc",
         "build": "tsc",
