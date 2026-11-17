@@ -14,6 +14,7 @@ export interface LimiterOptions {
      * Requests all the keys together may make over a fixed window, a positive integer; none when omitted.
      */
     global?: number;
+    countRefused?: boolean;
 }
 
 /**
@@ -71,4 +72,6 @@ export interface Limiter {
      * @throws RangeError when now is not a finite number or limit is not an integer of 1 or more
      */
     check(key: string, now: number, limit?: number): Decision;
+    sweep(now: number): void;
+    readonly size: number;
 }
