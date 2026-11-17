@@ -21,3 +21,19 @@ test('runs in a context that holds no Node global', () => {
     assert.equal(second.ok, false);
     assert.equal(second.retryAfter, 10);
 });
+
+test('runs the quota and the counter in a context that holds no Node global', () => {
+    const context = vm.createContext({});
+    const { createCounter, createQuota } = vm.runInContext(
+        `${source.replace(/^export /gm, '')}\n({ createCounter, createQuota })`,
+        context,
+    );
+    const quota = createQuota({ window: 3_600_000, limit: 1 });
+    const counter = createCounter({ window: 3_600_000, limit: 1, start: 0 });
+
+    assert.equal(quota.check('a', 1000).resetAt, 3600);
+    assert.equal(quota.check('a', 1001).ok, false);
+    assert.equal(counter.peek(5).ok, true);
+    counter.commit(5);
+    assert.equal(counter.peek(6).retryAfter, 3600);
+});
