@@ -35,6 +35,7 @@ export interface Allowed {
      * to whole seconds.
      */
     reset: number;
+    resetAt: number;
 }
 
 /**
@@ -54,6 +55,7 @@ export interface Refused {
      * Seconds to wait before the request can pass, at least 1 and at most the window rounded up to whole seconds.
      */
     retryAfter: number;
+    resetAt: number;
 }
 
 export type Decision = Allowed | Refused;

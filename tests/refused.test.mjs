@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { createLimiter } from '../dist/limiter.js';
+import { plain } from './plain.mjs';
 import { pick, seeded } from './random.mjs';
 
 const WINDOW = 10_000;
@@ -98,7 +99,7 @@ describe('countRefused option', () => {
         limiter.check('a', 0);
         limiter.check('a', 1000);
 
-        assert.deepEqual(limiter.check('a', 2000), { ok: false, scope: 'client', limit: 2, retryAfter: 9 });
+        assert.deepEqual(plain(limiter.check('a', 2000)), { ok: false, scope: 'client', limit: 2, retryAfter: 9 });
         assert.equal(limiter.check('a', 11_000).ok, true);
     });
 
@@ -106,8 +107,8 @@ describe('countRefused option', () => {
         const limiter = make(1);
         limiter.check('a', 0);
 
-        assert.deepEqual(limiter.check('a', 4000), { ok: false, scope: 'client', limit: 1, retryAfter: 10 });
-        assert.deepEqual(limiter.check('a', 5000), { ok: false, scope: 'client', limit: 1, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 4000)), { ok: false, scope: 'client', limit: 1, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 5000)), { ok: false, scope: 'client', limit: 1, retryAfter: 10 });
         assert.equal(limiter.check('a', 15_000).ok, true);
     });
 
@@ -233,7 +234,7 @@ describe('times before the epoch', () => {
         const limiter = createLimiter({ window: WINDOW, client: 5, global: 1 });
 
         assert.equal(limiter.check('a', -50_000).ok, true);
-        assert.deepEqual(limiter.check('b', -49_999), { ok: false, scope: 'global', limit: 1, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('b', -49_999)), { ok: false, scope: 'global', limit: 1, retryAfter: 10 });
         assert.equal(limiter.check('b', -40_000).ok, true);
         assert.equal(limiter.size, 1);
         assert.equal(limiter.check('c', -20_000).ok, true);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 
 import { createLimiter } from '../dist/limiter.js';
+import { plain } from './plain.mjs';
 
 const WINDOW = 10_000;
 
@@ -51,10 +52,10 @@ describe('per-key cap', () => {
     test('let the key through up to its cap, then refuse', () => {
         const limiter = make(3);
 
-        assert.deepEqual(limiter.check('a', 0), { ok: true, limit: 3, remaining: 2, reset: 10 });
-        assert.deepEqual(limiter.check('a', 0), { ok: true, limit: 3, remaining: 1, reset: 10 });
-        assert.deepEqual(limiter.check('a', 0), { ok: true, limit: 3, remaining: 0, reset: 10 });
-        assert.deepEqual(limiter.check('a', 0), { ok: false, scope: 'client', limit: 3, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: true, limit: 3, remaining: 2, reset: 10 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: true, limit: 3, remaining: 1, reset: 10 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: true, limit: 3, remaining: 0, reset: 10 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: false, scope: 'client', limit: 3, retryAfter: 10 });
     });
 
     test('count each key on its own', () => {
@@ -70,10 +71,10 @@ describe('per-key cap', () => {
         const limiter = make(3);
         for (const time of [0, 2000, 4000]) assert.equal(limiter.check('a', time).ok, true);
 
-        assert.deepEqual(limiter.check('a', 5000), { ok: false, scope: 'client', limit: 3, retryAfter: 5 });
-        assert.deepEqual(limiter.check('a', 9999), { ok: false, scope: 'client', limit: 3, retryAfter: 1 });
-        assert.deepEqual(limiter.check('a', 10_000), { ok: true, limit: 3, remaining: 0, reset: 2 });
-        assert.deepEqual(limiter.check('a', 10_001), { ok: false, scope: 'client', limit: 3, retryAfter: 2 });
+        assert.deepEqual(plain(limiter.check('a', 5000)), { ok: false, scope: 'client', limit: 3, retryAfter: 5 });
+        assert.deepEqual(plain(limiter.check('a', 9999)), { ok: false, scope: 'client', limit: 3, retryAfter: 1 });
+        assert.deepEqual(plain(limiter.check('a', 10_000)), { ok: true, limit: 3, remaining: 0, reset: 2 });
+        assert.deepEqual(plain(limiter.check('a', 10_001)), { ok: false, scope: 'client', limit: 3, retryAfter: 2 });
         assert.equal(limiter.check('a', 12_000).ok, true);
     });
 
@@ -122,7 +123,7 @@ describe('refused requests', () => {
         assert.equal(limiter.check('a', 1).ok, false);
         assert.equal(limiter.check('a', 2).ok, false);
         assert.equal(limiter.check('b', 3).ok, true);
-        assert.deepEqual(limiter.check('c', 4), { ok: false, scope: 'global', limit: 2, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('c', 4)), { ok: false, scope: 'global', limit: 2, retryAfter: 10 });
     });
 
     test('do not charge the client that the global cap refused', () => {
@@ -134,11 +135,11 @@ describe('refused requests', () => {
         assert.equal(limiter.check('b', WINDOW + 1).ok, false);
     });
 
-    test('carry no remaining and no reset', () => {
+    test('carry no remaining and no reset, but the end of the window', () => {
         const limiter = make(1);
         limiter.check('a', 0);
 
-        assert.deepEqual(Object.keys(limiter.check('a', 1)).sort(), ['limit', 'ok', 'retryAfter', 'scope']);
+        assert.deepEqual(Object.keys(limiter.check('a', 1)).sort(), ['limit', 'ok', 'resetAt', 'retryAfter', 'scope']);
     });
 });
 
@@ -146,20 +147,20 @@ describe('per-call limit', () => {
     test('replace the cap of the options for that call', () => {
         const limiter = make(5);
 
-        assert.deepEqual(limiter.check('a', 0, 1), { ok: true, limit: 1, remaining: 0, reset: 10 });
-        assert.deepEqual(limiter.check('a', 1, 1), { ok: false, scope: 'client', limit: 1, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 0, 1)), { ok: true, limit: 1, remaining: 0, reset: 10 });
+        assert.deepEqual(plain(limiter.check('a', 1, 1)), { ok: false, scope: 'client', limit: 1, retryAfter: 10 });
         assert.equal(limiter.check('a', 2, 3).ok, true);
         assert.equal(limiter.check('a', 3, 3).ok, true);
-        assert.deepEqual(limiter.check('a', 4, 3), { ok: false, scope: 'client', limit: 3, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 4, 3)), { ok: false, scope: 'client', limit: 3, retryAfter: 10 });
     });
 
     test('wait for enough requests to leave when the limit fell below the count of the key', () => {
         const limiter = make(10);
         for (const time of [0, 1000, 2000, 3000]) limiter.check('a', time);
 
-        assert.deepEqual(limiter.check('a', 4000, 2), { ok: false, scope: 'client', limit: 2, retryAfter: 8 });
+        assert.deepEqual(plain(limiter.check('a', 4000, 2)), { ok: false, scope: 'client', limit: 2, retryAfter: 8 });
         assert.equal(limiter.check('a', 11_999, 2).ok, false);
-        assert.deepEqual(limiter.check('a', 12_000, 2), { ok: true, limit: 2, remaining: 0, reset: 1 });
+        assert.deepEqual(plain(limiter.check('a', 12_000, 2)), { ok: true, limit: 2, remaining: 0, reset: 1 });
     });
 
     test('allow more than the cap of the options', () => {
@@ -174,7 +175,7 @@ describe('per-call limit', () => {
         for (let index = 0; index < 4; index++) limiter.check('a', index);
 
         assert.equal(limiter.check('a', 4, 4).ok, false);
-        assert.deepEqual(limiter.check('a', 5, 6), { ok: true, limit: 6, remaining: 1, reset: 10 });
+        assert.deepEqual(plain(limiter.check('a', 5, 6)), { ok: true, limit: 6, remaining: 1, reset: 10 });
     });
 });
 
@@ -183,8 +184,8 @@ describe('global cap', () => {
         const limiter = make(10, 3);
         for (const key of ['a', 'b', 'c']) assert.equal(limiter.check(key, 0).ok, true);
 
-        assert.deepEqual(limiter.check('d', 1), { ok: false, scope: 'global', limit: 3, retryAfter: 10 });
-        assert.deepEqual(limiter.check('a', 9999), { ok: false, scope: 'global', limit: 3, retryAfter: 1 });
+        assert.deepEqual(plain(limiter.check('d', 1)), { ok: false, scope: 'global', limit: 3, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 9999)), { ok: false, scope: 'global', limit: 3, retryAfter: 1 });
         assert.equal(limiter.check('d', 10_000).ok, true);
     });
 
@@ -211,7 +212,7 @@ describe('global cap', () => {
         const limiter = make(1, 1);
         limiter.check('a', 0);
 
-        assert.deepEqual(limiter.check('a', 1), { ok: false, scope: 'global', limit: 1, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('a', 1)), { ok: false, scope: 'global', limit: 1, retryAfter: 10 });
     });
 
     test('report the per-key cap when only that one is reached', () => {
@@ -279,8 +280,13 @@ describe('sweep', () => {
         limiter.check('busy', 1);
         limiter.check('busy', 10_000);
 
-        assert.deepEqual(limiter.check('busy', 10_001), { ok: true, limit: 2, remaining: 0, reset: 10 });
-        assert.deepEqual(limiter.check('busy', 10_002), { ok: false, scope: 'client', limit: 2, retryAfter: 10 });
+        assert.deepEqual(plain(limiter.check('busy', 10_001)), { ok: true, limit: 2, remaining: 0, reset: 10 });
+        assert.deepEqual(plain(limiter.check('busy', 10_002)), {
+            ok: false,
+            scope: 'client',
+            limit: 2,
+            retryAfter: 10,
+        });
     });
 
     test('forget an idle key, which starts again from nothing', () => {
@@ -288,7 +294,7 @@ describe('sweep', () => {
         limiter.check('idle', 0);
         limiter.check('other', 5000);
 
-        assert.deepEqual(limiter.check('idle', 25_000), { ok: true, limit: 1, remaining: 0, reset: 10 });
+        assert.deepEqual(plain(limiter.check('idle', 25_000)), { ok: true, limit: 1, remaining: 0, reset: 10 });
     });
 });
 
@@ -297,7 +303,7 @@ describe('clock', () => {
         const limiter = createLimiter({ window: 2500, client: 1 });
         limiter.check('a', 50_000);
 
-        assert.deepEqual(limiter.check('a', 0), { ok: false, scope: 'client', limit: 1, retryAfter: 3 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: false, scope: 'client', limit: 1, retryAfter: 3 });
         assert.equal(limiter.check('a', 100_000).ok, true);
     });
 
@@ -305,7 +311,7 @@ describe('clock', () => {
         const limiter = createLimiter({ window: 2500, client: 5, global: 1 });
         limiter.check('a', 50_000);
 
-        assert.deepEqual(limiter.check('b', 0), { ok: false, scope: 'global', limit: 1, retryAfter: 3 });
+        assert.deepEqual(plain(limiter.check('b', 0)), { ok: false, scope: 'global', limit: 1, retryAfter: 3 });
     });
 
     test('never answer a wait of zero, whatever the fraction of the clock', () => {
@@ -314,19 +320,19 @@ describe('clock', () => {
         const edge = 1.1322008927585556;
         limiter.check('a', first);
 
-        assert.deepEqual(limiter.check('a', edge), { ok: false, scope: 'client', limit: 1, retryAfter: 1 });
+        assert.deepEqual(plain(limiter.check('a', edge)), { ok: false, scope: 'client', limit: 1, retryAfter: 1 });
 
         const roomy = createLimiter({ window: 1, client: 2 });
         roomy.check('a', first);
 
-        assert.deepEqual(roomy.check('a', edge), { ok: true, limit: 2, remaining: 0, reset: 1 });
+        assert.deepEqual(plain(roomy.check('a', edge)), { ok: true, limit: 2, remaining: 0, reset: 1 });
     });
 
     test('work with a window of one millisecond', () => {
         const limiter = createLimiter({ window: 1, client: 1, global: 1 });
 
-        assert.deepEqual(limiter.check('a', 0), { ok: true, limit: 1, remaining: 0, reset: 1 });
-        assert.deepEqual(limiter.check('a', 0), { ok: false, scope: 'global', limit: 1, retryAfter: 1 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: true, limit: 1, remaining: 0, reset: 1 });
+        assert.deepEqual(plain(limiter.check('a', 0)), { ok: false, scope: 'global', limit: 1, retryAfter: 1 });
         assert.equal(limiter.check('a', 1).ok, true);
     });
 

@@ -217,7 +217,13 @@ export function createLimiter(options: LimiterOptions): Limiter {
             }
 
             if (global !== undefined && requests >= global) {
-                return { ok: false, scope: 'global', limit: global, retryAfter: seconds(windowEnd - now, window) };
+                return {
+                    ok: false,
+                    scope: 'global',
+                    limit: global,
+                    retryAfter: seconds(windowEnd - now, window),
+                    resetAt: Math.ceil(windowEnd / 1000),
+                };
             }
 
             const stored = hits.get(key);
@@ -236,18 +242,27 @@ export function createLimiter(options: LimiterOptions): Limiter {
                 // A refused request that counts is in the window too, so one more time has to leave
                 const leaving = entry.times[entry.head + count - limit + (countRefused ? 1 : 0)]!;
 
-                return { ok: false, scope: 'client', limit, retryAfter: seconds(leaving + window - now, window) };
+                return {
+                    ok: false,
+                    scope: 'client',
+                    limit,
+                    retryAfter: seconds(leaving + window - now, window),
+                    resetAt: Math.ceil((leaving + window) / 1000),
+                };
             }
 
             record(entry, now);
             hits.set(key, entry);
             requests++;
 
+            const oldest = entry.times[entry.head]!;
+
             return {
                 ok: true,
                 limit,
                 remaining: limit - count - 1,
-                reset: seconds(entry.times[entry.head]! + window - now, window),
+                reset: seconds(oldest + window - now, window),
+                resetAt: Math.ceil((oldest + window) / 1000),
             };
         },
 
