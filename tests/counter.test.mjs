@@ -95,11 +95,20 @@ describe('window', () => {
         assert.equal(counter.check(0).retryAfter, 2);
     });
 
-    test('tell to wait at most the window when the clock went back before the window', () => {
+    test('tell the real wait when the clock went back before the window, even if it is longer than the window', () => {
         const counter = createCounter({ window: 2500, limit: 1 });
         counter.check(50_000);
 
-        assert.deepEqual(counter.check(0), { ok: false, limit: 1, remaining: 0, retryAfter: 3, resetAt: 53 });
+        assert.deepEqual(counter.check(0), { ok: false, limit: 1, remaining: 0, retryAfter: 53, resetAt: 53 });
+    });
+
+    test('tell the real wait before a start that is later than the call, so waiting for it is enough', () => {
+        const counter = createCounter({ window: 1000, limit: 1, start: 10_000 });
+        counter.commit(0);
+
+        assert.deepEqual(counter.peek(0), { ok: false, limit: 1, remaining: 0, retryAfter: 11, resetAt: 11 });
+        assert.equal(counter.peek(10_999).ok, false);
+        assert.equal(counter.peek(11_000).ok, true);
     });
 
     test('work with a window of one millisecond', () => {

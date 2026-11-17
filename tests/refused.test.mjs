@@ -211,3 +211,26 @@ describe('many clients', () => {
         assert.equal(limiter.size, 50);
     });
 });
+
+describe('times before the epoch', () => {
+    test('roll the global window and sweep the idle keys on negative times', () => {
+        const limiter = createLimiter({ window: WINDOW, client: 5, global: 1 });
+
+        assert.equal(limiter.check('a', -50_000).ok, true);
+        assert.deepEqual(limiter.check('b', -49_999), { ok: false, scope: 'global', limit: 1, retryAfter: 10 });
+        assert.equal(limiter.check('b', -40_000).ok, true);
+        assert.equal(limiter.size, 1);
+        assert.equal(limiter.check('c', -20_000).ok, true);
+        assert.equal(limiter.size, 1);
+    });
+
+    test('sweep the idle keys of a limiter without a global cap on negative times', () => {
+        const limiter = make(5);
+        for (let index = 0; index < 10; index++) limiter.check(`idle${index}`, -30_000);
+        limiter.check('busy', -25_000);
+
+        assert.equal(limiter.size, 11);
+        limiter.check('busy', -20_000);
+        assert.equal(limiter.size, 1);
+    });
+});

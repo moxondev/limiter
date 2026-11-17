@@ -27,6 +27,7 @@ export type {
 interface Hits {
     times: number[];
     head: number;
+    sorted: boolean;
 }
 
 interface Slot {
@@ -79,21 +80,42 @@ function seconds(milliseconds: number, window: number): number {
 }
 
 /**
- * Moves the start of a key past the requests that left the window. The times are in the order of the clock, so the
+ * Moves the start of a key past the requests that left the window. While the times are in the order of the clock, the
  * expired ones are all at the front, and the front moves instead of the array being copied: a key that is flooded
- * with requests it counts anyway costs one step per request, not one pass over everything it holds.
+ * with requests it counts anyway costs one step per request, not one pass over everything it holds. After a clock
+ * that went back the times are no longer in order, so the expired ones are filtered out of the whole array, as
+ * version 1.0.1 did, until the times are in order again.
  *
  * @param hits - Request times of one key, moved in place
  * @param now - Current time in milliseconds
  * @param window - Length of the window in milliseconds
  */
 function advance(hits: Hits, now: number, window: number): void {
+    if (!hits.sorted) {
+        hits.times = hits.times.slice(hits.head).filter((time) => now - time < window);
+        hits.head = 0;
+        hits.sorted = hits.times.every((time, index) => index === 0 || hits.times[index - 1]! <= time);
+
+        return;
+    }
+
     while (hits.head < hits.times.length && now - hits.times[hits.head]! >= window) hits.head++;
 
     if (hits.head >= 64 && hits.head * 2 >= hits.times.length) {
         hits.times = hits.times.slice(hits.head);
         hits.head = 0;
     }
+}
+
+/**
+ * Adds a request time to a key.
+ *
+ * @param hits - Request times of one key, changed in place
+ * @param now - Current time in milliseconds
+ */
+function record(hits: Hits, now: number): void {
+    if (hits.sorted && hits.times.length > hits.head && now < hits.times[hits.times.length - 1]!) hits.sorted = false;
+    hits.times.push(now);
 }
 
 /**
@@ -130,11 +152,10 @@ function align(now: number, window: number): number {
  * @param limit - Cap of the window for this call
  * @param end - Time at which the window ends, in milliseconds
  * @param now - Current time in milliseconds
- * @param window - Length of the window in milliseconds
  * @returns Let through with what is left, or refused with the wait, and the end of the window in epoch seconds
  */
-function judge(count: number, limit: number, end: number, now: number, window: number): FixedDecision {
-    const wait = seconds(end - now, window);
+function judge(count: number, limit: number, end: number, now: number): FixedDecision {
+    const wait = Math.max(1, Math.ceil((end - now) / 1000));
     const resetAt = Math.ceil(end / 1000);
 
     if (count >= limit) return { ok: false, limit, remaining: 0, retryAfter: wait, resetAt };
@@ -199,31 +220,34 @@ export function createLimiter(options: LimiterOptions): Limiter {
                 return { ok: false, scope: 'global', limit: global, retryAfter: seconds(windowEnd - now, window) };
             }
 
-            const record = hits.get(key) ?? { times: [], head: 0 };
-            advance(record, now, window);
+            const stored = hits.get(key);
 
-            const count = record.times.length - record.head;
+            // Without countRefused a refusal leaves the key as it was, and a copy keeps what advance moves
+            const entry = stored && !countRefused ? { ...stored } : (stored ?? { times: [], head: 0, sorted: true });
+            advance(entry, now, window);
+
+            const count = entry.times.length - entry.head;
             if (count >= limit) {
                 if (countRefused) {
-                    record.times.push(now);
-                    hits.set(key, record);
+                    record(entry, now);
+                    hits.set(key, entry);
                 }
 
                 // A refused request that counts is in the window too, so one more time has to leave
-                const leaving = record.times[record.head + count - limit + (countRefused ? 1 : 0)]!;
+                const leaving = entry.times[entry.head + count - limit + (countRefused ? 1 : 0)]!;
 
                 return { ok: false, scope: 'client', limit, retryAfter: seconds(leaving + window - now, window) };
             }
 
-            record.times.push(now);
-            hits.set(key, record);
+            record(entry, now);
+            hits.set(key, entry);
             requests++;
 
             return {
                 ok: true,
                 limit,
                 remaining: limit - count - 1,
-                reset: seconds(record.times[record.head]! + window - now, window),
+                reset: seconds(entry.times[entry.head]! + window - now, window),
             };
         },
 
@@ -298,7 +322,7 @@ export function createQuota(options: QuotaOptions): Quota {
         assertCap(limit, 'limit');
         const start = open(now);
 
-        return judge(counted(key, start), limit, start + window, now, window);
+        return judge(counted(key, start), limit, start + window, now);
     };
 
     return {
@@ -368,7 +392,7 @@ export function createCounter(options: CounterOptions): Counter {
         assertCap(limit, 'limit');
         const end = roll(now);
 
-        return judge(count, limit, end, now, window);
+        return judge(count, limit, end, now);
     };
 
     return {
