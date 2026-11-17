@@ -1,7 +1,7 @@
 {
     "version": "1.0.1",
     "name": "@moxon/limiter",
-    "description": "A small rate limiter with a per-client sliding window and a global cap, driven by the caller's clock.",
+    "description": "Small composable rate limiters (sliding window, fixed hourly quota, two-step global counter), driven by the caller's clock.",
     "main": "./dist/limiter.js",
     "types": "./dist/limiter.d.ts",
     "type": "module",
@@ -47,6 +47,8 @@
         "rate-limiter",
         "throttle",
         "sliding-window",
+        "fixed-window",
+        "quota",
         "http"
     ],
     "author": "Sylvain L.",
