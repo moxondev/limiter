@@ -36,6 +36,22 @@ function model(client, countRefused) {
     };
 }
 
+describe('caps', () => {
+    test('refuse a cap that a number cannot hold exactly', () => {
+        for (const bad of [1e308, 2 ** 53, Number.MAX_VALUE]) {
+            assert.throws(() => createLimiter({ window: bad, client: 1 }), /window must be/, `window ${bad}`);
+            assert.throws(() => createLimiter({ window: 1, client: bad }), /client must be/, `client ${bad}`);
+            assert.throws(
+                () => createLimiter({ window: 1, client: 1, global: bad }),
+                /global must be/,
+                `global ${bad}`,
+            );
+            assert.throws(() => createLimiter({ window: 1, client: 1 }).check('a', 0, bad), /limit must be/, `${bad}`);
+        }
+        assert.doesNotThrow(() => createLimiter({ window: 1, client: Number.MAX_SAFE_INTEGER }));
+    });
+});
+
 describe('countRefused option', () => {
     test('refuse a value that is not a boolean', () => {
         for (const bad of [1, 0, 'true', null, {}]) {

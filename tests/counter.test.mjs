@@ -17,7 +17,7 @@ const make = (limit, start) => createCounter({ window: WINDOW, limit, start });
 
 describe('options', () => {
     test('refuse a window or a cap that is not an integer of 1 or more', () => {
-        for (const bad of [0, -1, 1.5, NaN, Infinity, '10', null]) {
+        for (const bad of [0, -1, 1.5, NaN, Infinity, '10', null, 1e308, 2 ** 53]) {
             assert.throws(() => createCounter({ window: bad, limit: 1 }), RangeError, `window ${bad}`);
             assert.throws(() => createCounter({ window: 1, limit: bad }), RangeError, `limit ${bad}`);
             assert.throws(() => make(1).check(0, bad), RangeError, `check ${bad}`);

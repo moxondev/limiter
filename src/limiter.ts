@@ -36,14 +36,14 @@ interface Slot {
 }
 
 /**
- * Checks that a cap is a positive integer.
+ * Checks that a cap is a positive integer that a number holds exactly.
  *
  * @param value - Cap to check
  * @param name - Name of the cap, for the message
- * @throws RangeError when the value is not an integer of 1 or more
+ * @throws RangeError when the value is not an integer of 1 or more, or is too large to be counted exactly
  */
 function assertCap(value: number, name: string): void {
-    if (!Number.isInteger(value) || value < 1) throw new RangeError(`${name} must be an integer of 1 or more.`);
+    if (!Number.isSafeInteger(value) || value < 1) throw new RangeError(`${name} must be an integer of 1 or more.`);
 }
 
 /**
@@ -269,7 +269,9 @@ export function createLimiter(options: LimiterOptions): Limiter {
  * (peek) and the request counted afterwards (commit), which is what a request that has to pass several limiters
  * needs: it only counts in the ones whose turn it reached. Idle keys are swept by the calls themselves, once per
  * window, or by a call to sweep. With countRefused, a request that the cap refuses counts as well, so the count of
- * a window is the number of requests the key made in it; otherwise a refused request counts nowhere.
+ * a window is the number of requests the key made in it; otherwise a refused request counts nowhere. The clock is
+ * expected not to go back; if it does, a key already counted in a later window stays in that window until the clock
+ * catches up, so that a jump back never gives it a new quota.
  *
  * @param options - Window, per-key cap and whether the refused requests of a key count
  * @returns A quota whose counters belong to it alone
@@ -300,6 +302,17 @@ export function createQuota(options: QuotaOptions): Quota {
     };
 
     /**
+     * Gives the start of the window a key is counted in: the one of the clock, unless the key was already counted in a
+     * later one because the clock went back, in which case it stays in that one so that its count is not lost.
+     */
+    const locate = (key: string, now: number): number => {
+        const start = open(now);
+        const slot = slots.get(key);
+
+        return slot && slot.start > start ? slot.start : start;
+    };
+
+    /**
      * Counts the requests of a key in the window that starts at start.
      */
     const counted = (key: string, start: number): number => {
@@ -320,7 +333,7 @@ export function createQuota(options: QuotaOptions): Quota {
 
     const peek = (key: string, now: number, limit = cap): FixedDecision => {
         assertCap(limit, 'limit');
-        const start = open(now);
+        const start = locate(key, now);
 
         return judge(counted(key, start), limit, start + window, now);
     };
@@ -330,17 +343,17 @@ export function createQuota(options: QuotaOptions): Quota {
 
         check(key, now, limit = cap): FixedDecision {
             const decision = peek(key, now, limit);
-            if (decision.ok || countRefused) add(key, align(now, window));
+            if (decision.ok || countRefused) add(key, locate(key, now));
 
             return decision;
         },
 
         commit(key, now): void {
-            add(key, open(now));
+            add(key, locate(key, now));
         },
 
         used(key, now): number {
-            return counted(key, open(now));
+            return counted(key, locate(key, now));
         },
 
         sweep(now): void {
@@ -359,7 +372,9 @@ export function createQuota(options: QuotaOptions): Quota {
  * opens at the time given as start or, without one, at the first call, and again at the first call after it ended.
  * It decides without counting (peek) and counts afterwards (commit), so that a global budget is only used by the
  * requests that every other limiter let through, and the cap can be given for each call, for a budget that depends
- * on the plan of the request. The caller gives the clock, so nothing here reads time or runs a timer.
+ * on the plan of the request. The caller gives the clock, so nothing here reads time or runs a timer. A peek, like any
+ * other call, opens the next window when the current one ended, so the window starts at the first call after the
+ * end, whether or not that request is then counted.
  *
  * @param options - Window, cap and optional time at which the first window opens
  * @returns A counter whose count belongs to it alone

@@ -21,7 +21,7 @@ const make = (limit, countRefused) => createQuota({ window: HOUR, limit, countRe
 
 describe('options', () => {
     test('refuse a window or a cap that is not an integer of 1 or more', () => {
-        for (const bad of [0, -1, 1.5, NaN, Infinity, '10', null]) {
+        for (const bad of [0, -1, 1.5, NaN, Infinity, '10', null, 1e308, 2 ** 53]) {
             assert.throws(() => createQuota({ window: bad, limit: 1 }), RangeError, `window ${bad}`);
             assert.throws(() => createQuota({ window: 1, limit: bad }), RangeError, `limit ${bad}`);
             assert.throws(() => make(1).check('a', 0, bad), RangeError, `check ${bad}`);
@@ -397,12 +397,47 @@ describe('many clients', () => {
 });
 
 describe('clock', () => {
-    test('start again from nothing in an earlier hour when the clock went back, without throwing', () => {
+    test('keep the count of a key when the clock goes back across a window, without throwing', () => {
+        const quota = make(2);
+        quota.check('a', START + 5 * HOUR);
+        quota.check('a', START + 5 * HOUR);
+
+        const back = quota.check('a', START + 5 * HOUR - 1);
+
+        assert.equal(back.ok, false);
+        assert.equal(back.resetAt, NEXT_HOUR + 5 * 3600);
+        assert.equal(quota.peek('a', START).ok, false);
+        assert.equal(quota.used('a', START), 2);
+        assert.equal(quota.used('a', START + 6 * HOUR), 0);
+    });
+
+    test('count a request in the window of the key when the clock went back', () => {
+        const quota = make(3);
+        quota.check('a', START + 5 * HOUR);
+        quota.commit('a', START);
+        quota.check('a', START + 100);
+
+        assert.equal(quota.used('a', START + 5 * HOUR), 3);
+        assert.equal(quota.check('a', START).ok, false);
+        assert.equal(quota.size, 1);
+    });
+
+    test('count a key in its own window when the clock goes back for another key only', () => {
         const quota = make(1);
         quota.check('a', START + 5 * HOUR);
 
-        assert.equal(quota.check('a', START).ok, true);
-        assert.equal(quota.check('a', START).ok, false);
+        assert.equal(quota.check('b', START).ok, true);
+        assert.equal(quota.check('b', START).ok, false);
+    });
+
+    test('tell the wait until the window of the key ends when the clock went back', () => {
+        const quota = make(1);
+        quota.check('a', START + 5 * HOUR);
+        const answer = quota.check('a', START);
+
+        assert.equal(answer.ok, false);
+        assert.equal(answer.retryAfter, 5 * 3600 + 45 * 60);
+        assert.equal(quota.check('a', START + 6 * HOUR).ok, true);
     });
 
     test('never wait more than the window nor less than a second', () => {
