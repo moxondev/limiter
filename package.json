@@ -1,5 +1,5 @@
 {
-    "version": "1.0.1",
+    "version": "1.1.0",
     "name": "@moxon/limiter",
     "description": "Small composable rate limiters (sliding window, fixed hourly quota, two-step global counter), driven by the caller's clock.",
     "main": "./dist/limiter.js",
