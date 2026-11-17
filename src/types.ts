@@ -75,3 +75,36 @@ export interface Limiter {
     sweep(now: number): void;
     readonly size: number;
 }
+
+export interface QuotaOptions {
+    window: number;
+    limit: number;
+    countRefused?: boolean;
+}
+
+export interface FixedAllowed {
+    ok: true;
+    limit: number;
+    remaining: number;
+    reset: number;
+    resetAt: number;
+}
+
+export interface FixedRefused {
+    ok: false;
+    limit: number;
+    remaining: 0;
+    retryAfter: number;
+    resetAt: number;
+}
+
+export type FixedDecision = FixedAllowed | FixedRefused;
+
+export interface Quota {
+    check(key: string, now: number, limit?: number): FixedDecision;
+    peek(key: string, now: number, limit?: number): FixedDecision;
+    commit(key: string, now: number): void;
+    used(key: string, now: number): number;
+    sweep(now: number): void;
+    readonly size: number;
+}

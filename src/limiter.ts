@@ -1,10 +1,26 @@
-import type { Decision, Limiter, LimiterOptions } from './types.js';
+import type { Decision, FixedDecision, Limiter, LimiterOptions, Quota, QuotaOptions } from './types.js';
 
-export type { Allowed, Decision, Limiter, LimiterOptions, Refused } from './types.js';
+export type {
+    Allowed,
+    Decision,
+    FixedAllowed,
+    FixedDecision,
+    FixedRefused,
+    Limiter,
+    LimiterOptions,
+    Quota,
+    QuotaOptions,
+    Refused,
+} from './types.js';
 
 interface Hits {
     times: number[];
     head: number;
+}
+
+interface Slot {
+    start: number;
+    count: number;
 }
 
 /**
@@ -81,6 +97,49 @@ function sweep(hits: Map<string, Hits>, now: number, window: number): void {
         let live = false;
         for (let index = head; index < times.length && !live; index++) live = now - times[index]! < window;
         if (!live) hits.delete(key);
+    }
+}
+
+/**
+ * Gives the start of the fixed window a time falls in, the windows being the multiples of their length.
+ *
+ * @param now - Current time in milliseconds
+ * @param window - Length of the window in milliseconds
+ * @returns The latest multiple of the window that is not after the time
+ */
+function align(now: number, window: number): number {
+    return Math.floor(now / window) * window;
+}
+
+/**
+ * Builds the answer of a fixed window from what it holds.
+ *
+ * @param count - Requests counted in the window so far
+ * @param limit - Cap of the window for this call
+ * @param end - Time at which the window ends, in milliseconds
+ * @param now - Current time in milliseconds
+ * @param window - Length of the window in milliseconds
+ * @returns Let through with what is left, or refused with the wait, and the end of the window in epoch seconds
+ */
+function judge(count: number, limit: number, end: number, now: number, window: number): FixedDecision {
+    const wait = seconds(end - now, window);
+    const resetAt = Math.ceil(end / 1000);
+
+    if (count >= limit) return { ok: false, limit, remaining: 0, retryAfter: wait, resetAt };
+
+    return { ok: true, limit, remaining: limit - count - 1, reset: wait, resetAt };
+}
+
+/**
+ * Drops the keys whose window ended, so that the map does not grow without bound.
+ *
+ * @param slots - Count and start of the window per key, pruned in place
+ * @param now - Current time in milliseconds
+ * @param window - Length of the window in milliseconds
+ */
+function expire(slots: Map<string, Slot>, now: number, window: number): void {
+    for (const [key, slot] of slots) {
+        if (slot.start + window <= now) slots.delete(key);
     }
 }
 
@@ -163,6 +222,98 @@ export function createLimiter(options: LimiterOptions): Limiter {
 
         get size(): number {
             return hits.size;
+        },
+    };
+}
+
+/**
+ * Creates a quota, which caps each key over a fixed window aligned on the clock: the windows start at the multiples
+ * of the window since the epoch, so an hour is the calendar hour in UTC, the same for every key and every process.
+ * The caller gives the clock, so nothing here reads time or runs a timer. A decision can be taken without counting
+ * (peek) and the request counted afterwards (commit), which is what a request that has to pass several limiters
+ * needs: it only counts in the ones whose turn it reached. Idle keys are swept by the calls themselves, once per
+ * window, or by a call to sweep. With countRefused, a request that the cap refuses counts as well, so the count of
+ * a window is the number of requests the key made in it; otherwise a refused request counts nowhere.
+ *
+ * @param options - Window, per-key cap and whether the refused requests of a key count
+ * @returns A quota whose counters belong to it alone
+ * @throws RangeError when the window or the cap is not an integer of 1 or more, or countRefused is not a boolean
+ */
+export function createQuota(options: QuotaOptions): Quota {
+    const { window, limit: cap, countRefused = false } = options;
+    assertCap(window, 'window');
+    assertCap(cap, 'limit');
+    assertFlag(countRefused, 'countRefused');
+
+    const slots = new Map<string, Slot>();
+    let sweptStart: number | null = null;
+
+    /**
+     * Gives the start of the window of a time and, at the first call of a window, frees the keys of the ones before.
+     */
+    const open = (now: number): number => {
+        assertTime(now);
+        const start = align(now, window);
+
+        if (start !== sweptStart) {
+            if (sweptStart !== null) expire(slots, now, window);
+            sweptStart = start;
+        }
+
+        return start;
+    };
+
+    /**
+     * Counts the requests of a key in the window that starts at start.
+     */
+    const counted = (key: string, start: number): number => {
+        const slot = slots.get(key);
+
+        return slot?.start === start ? slot.count : 0;
+    };
+
+    /**
+     * Adds one request to the window of a key.
+     */
+    const add = (key: string, start: number): void => {
+        const slot = slots.get(key);
+
+        if (slot?.start === start) slot.count++;
+        else slots.set(key, { start, count: 1 });
+    };
+
+    const peek = (key: string, now: number, limit = cap): FixedDecision => {
+        assertCap(limit, 'limit');
+        const start = open(now);
+
+        return judge(counted(key, start), limit, start + window, now, window);
+    };
+
+    return {
+        peek,
+
+        check(key, now, limit = cap): FixedDecision {
+            const decision = peek(key, now, limit);
+            if (decision.ok || countRefused) add(key, align(now, window));
+
+            return decision;
+        },
+
+        commit(key, now): void {
+            add(key, open(now));
+        },
+
+        used(key, now): number {
+            return counted(key, open(now));
+        },
+
+        sweep(now): void {
+            assertTime(now);
+            expire(slots, now, window);
+        },
+
+        get size(): number {
+            return slots.size;
         },
     };
 }
