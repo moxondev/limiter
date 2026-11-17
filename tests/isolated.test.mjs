@@ -7,6 +7,7 @@ const source = readFileSync(new URL('../dist/limiter.js', import.meta.url), 'utf
 
 test('runs in a context that holds no Node global', () => {
     const context = vm.createContext({});
+
     // The context only has the JavaScript built-ins, so a module that needed a Node API would throw here
     const { createLimiter, node } = vm.runInContext(
         `${source.replace(/^export /gm, '')}\n({ createLimiter, node: [typeof process, typeof require, typeof setTimeout, typeof Buffer] })`,

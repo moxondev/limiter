@@ -22,6 +22,8 @@ const make = (limit, countRefused) => createQuota({ window: HOUR, limit, countRe
 describe('options', () => {
     test('refuse a window or a cap that is not an integer of 1 or more', () => {
         for (const bad of [0, -1, 1.5, NaN, Infinity, '10', null, 1e308, 2 ** 53]) {
+            assert.throws(() => make(1).peek('a', 0, bad), /limit must be/, `peek message ${bad}`);
+            assert.throws(() => make(1).check('a', 0, bad), /limit must be/, `check message ${bad}`);
             assert.throws(() => createQuota({ window: bad, limit: 1 }), RangeError, `window ${bad}`);
             assert.throws(() => createQuota({ window: 1, limit: bad }), RangeError, `limit ${bad}`);
             assert.throws(() => make(1).check('a', 0, bad), RangeError, `check ${bad}`);
