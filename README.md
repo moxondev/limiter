@@ -302,13 +302,13 @@ Idle keys are swept by the checks themselves, once per window, so no timer runs.
 
 Decides one request and, when it passes, counts it. `now` is a finite time in milliseconds from a clock that does not go back. `limit` replaces the `client` cap for this call. A `now` that is not finite, or a `limit` that is not a safe integer of 1 or more (at most 2^53 - 1), throws a `RangeError`.
 
-| Answer                                              | Meaning                                                                                        |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `{ ok: true, limit, remaining, reset }`             | Let through; `remaining` requests are left and the oldest leaves the window in `reset` seconds |
-| `{ ok: false, scope: 'client', limit, retryAfter }` | The key reached its cap                                                                        |
-| `{ ok: false, scope: 'global', limit, retryAfter }` | All the keys reached the global cap, which is looked at first                                  |
+| Answer                                                       | Meaning                                                                                        |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `{ ok: true, limit, remaining, reset, resetAt }`             | Let through; `remaining` requests are left and the oldest leaves the window in `reset` seconds |
+| `{ ok: false, scope: 'client', limit, retryAfter, resetAt }` | The key reached its cap                                                                        |
+| `{ ok: false, scope: 'global', limit, retryAfter, resetAt }` | All the keys reached the global cap, which is looked at first                                  |
 
-`reset` and `retryAfter` are whole seconds, at least 1 and at most the window rounded up to whole seconds, ready for a `Retry-After` header; for an `X-RateLimit-Reset` header in epoch seconds, use the `resetAt` of a quota.
+`reset` and `retryAfter` are whole seconds, at least 1 and at most the window rounded up to whole seconds, ready for a `Retry-After` header. `resetAt` is the same moment in epoch seconds, rounded up, ready for `X-RateLimit-Reset`: when the oldest request of the key leaves the window for a request that passes or is refused by the key, and when the global window ends for a request the global cap refuses, after which the key itself may still be refused.
 
 `limiter.sweep(now)` frees the keys that have no request in the window of `now`, and `limiter.size` is the number of keys held.
 
@@ -340,6 +340,16 @@ Decides one request and, when it passes, counts it. `now` is a finite time in mi
 | `start`  | Time at which the first window opens, in milliseconds; the first call when omitted (a finite number) |
 
 `counter.check(now, limit?)`, `counter.peek(now, limit?)`, `counter.commit(now)` and `counter.used(now)` work as the methods of a quota, without a key. A window that ended opens again at the first call after it, `peek` and `used` included, and a `commit` counts in the window of `now`. `window` and `limit` are safe integers of 1 or more and `start` is a finite number, else a `RangeError` is thrown; so is a `now` that is not finite. A `start` later than the time of a call is the start of the window that call belongs to: the calls before it count in that window and wait for its end.
+
+### What `reset` means
+
+`reset` is not the same moment in every limiter, because the windows are not the same. `resetAt` is always that moment in epoch seconds:
+
+| Limiter         | `reset` and `retryAfter` are the seconds until...                                        |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `createLimiter` | the oldest request of the key leaves the sliding window (the global window for `global`) |
+| `createQuota`   | the fixed window of the key ends, the next full hour for an hour                         |
+| `createCounter` | the fixed window of the counter ends                                                     |
 
 ### Answers of a quota and of a counter
 
