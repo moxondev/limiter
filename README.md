@@ -151,7 +151,7 @@ burst.size; // Keys held right now, the ones that left the window and were not s
 
 ### Fixed quota per key
 
-`createQuota` caps each key over a fixed window aligned on the clock: the windows start at the multiples of `window` since the epoch, so with an hour they are the calendar hours in UTC, whatever the first request of a key. The window ends at the next full hour, and the answer gives that end in whole seconds from now (`reset`) and in epoch seconds (`resetAt`), which is what `X-RateLimit-Reset` carries.
+`createQuota` caps each key over a fixed window aligned on the clock: the windows start at the multiples of `window` since the epoch, so with an hour they are the calendar hours in UTC, whatever the first request of a key. The window ends at the next full hour, and the answer gives that end in whole seconds from now (`reset`) and in epoch seconds (`resetAt`), which is what `X-RateLimit-Reset` carries. The clock must not go back: if it does, a key that was already counted in a later window stays in that window until the clock catches up, so a jump back never gives it a new quota. Use a monotonic clock, or a wall clock that you do not set back, such as `Date.now` on a server whose time is kept by NTP.
 
 ```js
 import { createQuota } from '@moxon/limiter';
@@ -192,7 +192,7 @@ network.commit(networkKey, now);
 
 ### Global counter
 
-`createCounter` caps all the requests together over a single fixed window. Unlike a quota, the window is not aligned on the clock: it opens at `start` (the time given to the options) or at the first call, and opens again at the first call after it ended. It has no key, and the cap of the options can be replaced for each call:
+`createCounter` caps all the requests together over a single fixed window. Unlike a quota, the window is not aligned on the clock: it opens at `start` (the time given to the options) or at the first call, and opens again at the first call after it ended, a `peek` included: the window rolls over at the first call after its end, whether or not that request is then counted. It has no key, and the cap of the options can be replaced for each call:
 
 ```js
 import { createCounter } from '@moxon/limiter';
@@ -296,11 +296,11 @@ Idle keys are swept by the checks themselves, once per window, so no timer runs.
 | `global`       | Requests all the keys together may make over a fixed window; none if omitted                        |
 | `countRefused` | `true` to count in the window of a key the requests its cap refuses, `false` by default (a boolean) |
 
-`window`, `client` and `global` are integers of 1 or more and `countRefused` is a boolean, else a `RangeError` is thrown.
+`window`, `client` and `global` are safe integers of 1 or more and `countRefused` is a boolean, else a `RangeError` is thrown.
 
 ### `limiter.check(key, now, limit?)`
 
-Decides one request and, when it passes, counts it. `now` is a finite time in milliseconds from a clock that does not go back. `limit` replaces the `client` cap for this call. A `now` that is not finite, or a `limit` that is not an integer of 1 or more, throws a `RangeError`.
+Decides one request and, when it passes, counts it. `now` is a finite time in milliseconds from a clock that does not go back. `limit` replaces the `client` cap for this call. A `now` that is not finite, or a `limit` that is not a safe integer of 1 or more (at most 2^53 - 1), throws a `RangeError`.
 
 | Answer                                              | Meaning                                                                                        |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -320,7 +320,7 @@ Decides one request and, when it passes, counts it. `now` is a finite time in mi
 | `limit`        | Requests one key may make over a window                                                        |
 | `countRefused` | `true` to count the requests the cap refuses, `false` by default (a boolean)                   |
 
-`window` and `limit` are integers of 1 or more and `countRefused` is a boolean, else a `RangeError` is thrown. `now` must be a finite number in every method, and `limit` an integer of 1 or more when it is given, else a `RangeError` is thrown too.
+`window` and `limit` are safe integers of 1 or more (at most 2^53 - 1) and `countRefused` is a boolean, else a `RangeError` is thrown. `now` must be a finite number in every method, and `limit` a safe integer of 1 or more when it is given, else a `RangeError` is thrown too.
 
 | Method                          | Description                                                                                    |
 | ------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -339,7 +339,7 @@ Decides one request and, when it passes, counts it. `now` is a finite time in mi
 | `limit`  | Requests all the callers together may make over a window                                             |
 | `start`  | Time at which the first window opens, in milliseconds; the first call when omitted (a finite number) |
 
-`counter.check(now, limit?)`, `counter.peek(now, limit?)`, `counter.commit(now)` and `counter.used(now)` work as the methods of a quota, without a key. A window that ended opens again at the first call after it, and a `commit` counts in the window of `now`. `window` and `limit` are integers of 1 or more and `start` is a finite number, else a `RangeError` is thrown; so is a `now` that is not finite. A `start` later than the time of a call is the start of the window that call belongs to: the calls before it count in that window and wait for its end.
+`counter.check(now, limit?)`, `counter.peek(now, limit?)`, `counter.commit(now)` and `counter.used(now)` work as the methods of a quota, without a key. A window that ended opens again at the first call after it, `peek` and `used` included, and a `commit` counts in the window of `now`. `window` and `limit` are safe integers of 1 or more and `start` is a finite number, else a `RangeError` is thrown; so is a `now` that is not finite. A `start` later than the time of a call is the start of the window that call belongs to: the calls before it count in that window and wait for its end.
 
 ### Answers of a quota and of a counter
 
