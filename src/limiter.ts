@@ -1,7 +1,18 @@
-import type { Decision, FixedDecision, Limiter, LimiterOptions, Quota, QuotaOptions } from './types.js';
+import type {
+    Counter,
+    CounterOptions,
+    Decision,
+    FixedDecision,
+    Limiter,
+    LimiterOptions,
+    Quota,
+    QuotaOptions,
+} from './types.js';
 
 export type {
     Allowed,
+    Counter,
+    CounterOptions,
     Decision,
     FixedAllowed,
     FixedDecision,
@@ -49,10 +60,11 @@ function assertFlag(value: boolean, name: string): void {
  * Checks that a time is a finite number.
  *
  * @param now - Time to check, in milliseconds
+ * @param name - Name of the time, for the message
  * @throws RangeError when the time is NaN or infinite, which would stop the windows from ever moving on
  */
-function assertTime(now: number): void {
-    if (!Number.isFinite(now)) throw new RangeError('now must be a finite number of milliseconds.');
+function assertTime(now: number, name = 'now'): void {
+    if (!Number.isFinite(now)) throw new RangeError(`${name} must be a finite number of milliseconds.`);
 }
 
 /**
@@ -314,6 +326,70 @@ export function createQuota(options: QuotaOptions): Quota {
 
         get size(): number {
             return slots.size;
+        },
+    };
+}
+
+/**
+ * Creates a counter, which caps all the requests together over a fixed window that is not aligned on the clock: it
+ * opens at the time given as start or, without one, at the first call, and again at the first call after it ended.
+ * It decides without counting (peek) and counts afterwards (commit), so that a global budget is only used by the
+ * requests that every other limiter let through, and the cap can be given for each call, for a budget that depends
+ * on the plan of the request. The caller gives the clock, so nothing here reads time or runs a timer.
+ *
+ * @param options - Window, cap and optional time at which the first window opens
+ * @returns A counter whose count belongs to it alone
+ * @throws RangeError when the window or the cap is not an integer of 1 or more, or start is not a finite number
+ */
+export function createCounter(options: CounterOptions): Counter {
+    const { window, limit: cap, start } = options;
+    assertCap(window, 'window');
+    assertCap(cap, 'limit');
+    if (start !== undefined) assertTime(start, 'start');
+
+    let opened = start ?? null;
+    let count = 0;
+
+    /**
+     * Opens a new window when the current one ended, or when none was open yet.
+     */
+    const roll = (now: number): number => {
+        assertTime(now);
+
+        if (opened === null || now >= opened + window) {
+            opened = now;
+            count = 0;
+        }
+
+        return opened + window;
+    };
+
+    const peek = (now: number, limit = cap): FixedDecision => {
+        assertCap(limit, 'limit');
+        const end = roll(now);
+
+        return judge(count, limit, end, now, window);
+    };
+
+    return {
+        peek,
+
+        check(now, limit = cap): FixedDecision {
+            const decision = peek(now, limit);
+            if (decision.ok) count++;
+
+            return decision;
+        },
+
+        commit(now): void {
+            roll(now);
+            count++;
+        },
+
+        used(now): number {
+            roll(now);
+
+            return count;
         },
     };
 }

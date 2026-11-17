@@ -108,3 +108,16 @@ export interface Quota {
     sweep(now: number): void;
     readonly size: number;
 }
+
+export interface CounterOptions {
+    window: number;
+    limit: number;
+    start?: number;
+}
+
+export interface Counter {
+    check(now: number, limit?: number): FixedDecision;
+    peek(now: number, limit?: number): FixedDecision;
+    commit(now: number): void;
+    used(now: number): number;
+}
